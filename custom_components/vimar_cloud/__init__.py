@@ -8,13 +8,22 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 
 from .api import VimarCloudClient
 from .const import CONF_DUID, CONF_PLANT_UID, CONF_REFRESH_TOKEN, DOMAIN
 from .device_info import gateway_device_info
 from .gateway_log import GatewayLogWatcher
-from .inventory import device_belongs_to_entry, is_conservative_cleanup, stale_device_ids
+from .inventory import (
+    device_belongs_to_entry,
+    is_conservative_cleanup,
+    stale_device_ids,
+    stale_issue_id,
+)
 from .routines import RoutineTracker
 from .services import async_register_services
 from .telemetry import TelemetryManager
@@ -149,18 +158,25 @@ def _remove_duplicate_gateway_device(hass: HomeAssistant, entry: ConfigEntry) ->
     )
 
 
-def _remove_missing_registry_devices(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    discovered_idsfs: set[int],
-) -> None:
-    """Remove this entry's physical devices that the cloud no longer reports.
+def _physical_device_count(registered_devices: list[dr.DeviceEntry], entry_id: str) -> int:
+    """Count this entry's physical devices (numeric idsf identifiers)."""
+    prefix = f"{entry_id}_"
+    return sum(
+        1 for device in registered_devices
+        if any(
+            domain == DOMAIN and identifier.startswith(prefix)
+            and identifier[len(prefix):].isascii()
+            and identifier[len(prefix):].isdecimal()
+            for domain, identifier in device.identifiers
+        )
+    )
 
-    Never remove a gateway, the virtual energy manager or a device owned by
-    another config entry, and never more than a few devices at once.
-    """
+
+def find_stale_devices(
+    hass: HomeAssistant, entry: ConfigEntry, discovered_idsfs: set[int]
+) -> tuple[list[str], int]:
+    """Return (stale device ids, physical device count) for this entry."""
     device_registry = dr.async_get(hass)
-    entity_registry = er.async_get(hass)
     registered_devices = dr.async_entries_for_config_entry(
         device_registry, entry.entry_id
     )
@@ -170,28 +186,16 @@ def _remove_missing_registry_devices(
         discovered_idsfs=discovered_idsfs,
         domain=DOMAIN,
     )
-    if not stale_ids:
-        return
+    return stale_ids, _physical_device_count(registered_devices, entry.entry_id)
 
-    prefix = f"{entry.entry_id}_"
-    registered_count = sum(
-        1 for device in registered_devices
-        if any(
-            domain == DOMAIN and identifier.startswith(prefix)
-            and identifier[len(prefix):].isascii()
-            and identifier[len(prefix):].isdecimal()
-            for domain, identifier in device.identifiers
-        )
-    )
-    # A partial cloud result must never wipe a substantial part of a home.
-    if not is_conservative_cleanup(len(stale_ids), registered_count):
-        _LOGGER.warning(
-            "Vimar: refusing bulk registry cleanup (%d stale of %d physical devices). "
-            "Remove them manually if they were really deleted in the VIEW app.",
-            len(stale_ids), registered_count,
-        )
-        return
 
+def remove_stale_devices(
+    hass: HomeAssistant, entry: ConfigEntry, stale_ids: list[str]
+) -> int:
+    """Remove the given devices and their entities; return how many were removed."""
+    device_registry = dr.async_get(hass)
+    entity_registry = er.async_get(hass)
+    removed = 0
     for device_id in stale_ids:
         device = device_registry.async_get(device_id)
         if device is None or not device_belongs_to_entry(device, entry.entry_id):
@@ -203,10 +207,73 @@ def _remove_missing_registry_devices(
         for entity in affected:
             entity_registry.async_remove(entity.entity_id)
         device_registry.async_remove_device(device_id)
+        removed += 1
         _LOGGER.info(
             "Vimar: removed device %s deleted in VIEW (%d entities)",
-            device.name, len(affected),
+            device.name_by_user or device.name, len(affected),
         )
+    return removed
+
+
+def stale_device_names(hass: HomeAssistant, stale_ids: list[str]) -> list[str]:
+    """Display names of the given registry devices."""
+    device_registry = dr.async_get(hass)
+    names: list[str] = []
+    for device_id in stale_ids:
+        device = device_registry.async_get(device_id)
+        if device is not None:
+            names.append(device.name_by_user or device.name or device_id)
+    return names
+
+
+def _remove_missing_registry_devices(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    discovered_idsfs: set[int],
+) -> None:
+    """Remove this entry's physical devices that the cloud no longer reports.
+
+    Never remove a gateway, the virtual energy manager or a device owned by
+    another config entry, and never more than a few devices at once: above the
+    limit a Repairs issue lists the devices and lets the user confirm.
+    """
+    issue_id = stale_issue_id(entry.entry_id)
+    stale_ids, registered_count = find_stale_devices(hass, entry, discovered_idsfs)
+    if not stale_ids:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+
+    # A partial cloud result must never wipe a substantial part of a home.
+    if not is_conservative_cleanup(len(stale_ids), registered_count):
+        names = stale_device_names(hass, stale_ids)
+        _LOGGER.warning(
+            "Vimar: %d of %d physical devices are no longer reported by the cloud (%s). "
+            "Not removing them automatically: confirm in Settings → Repairs.",
+            len(stale_ids), registered_count, ", ".join(sorted(names, key=str.casefold)),
+        )
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            data={"entry_id": entry.entry_id},
+            is_fixable=True,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="stale_devices",
+            translation_placeholders={
+                "count": str(len(stale_ids)),
+                "title": entry.title,
+            },
+        )
+        return
+
+    remove_stale_devices(hass, entry, stale_ids)
+    ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop the stale-devices Repairs issue when the entry is deleted."""
+    ir.async_delete_issue(hass, DOMAIN, stale_issue_id(entry.entry_id))
 
 
 async def async_remove_config_entry_device(

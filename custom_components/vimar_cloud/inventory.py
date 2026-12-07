@@ -59,3 +59,21 @@ def is_conservative_cleanup(stale_count: int, registered_count: int) -> bool:
         and registered_count > 0
         and stale_count * 10 <= registered_count
     )
+
+
+def stale_issue_id(entry_id: str) -> str:
+    """Repairs issue id for the stale devices of one config entry."""
+    return f"stale_devices_{entry_id}"
+
+
+def format_device_list(names: Iterable[str | None], limit: int = 20) -> str:
+    """Markdown bullet list of device names for the Repairs dialog.
+
+    Names are sorted case-insensitively; missing names become "?". Beyond
+    ``limit`` entries the rest is summarised as "… (+N)" so the dialog stays short.
+    """
+    clean = sorted(((name or "").strip() or "?" for name in names), key=str.casefold)
+    lines = [f"- {name}" for name in clean[:limit]]
+    if len(clean) > limit:
+        lines.append(f"- … (+{len(clean) - limit})")
+    return "\n".join(lines)

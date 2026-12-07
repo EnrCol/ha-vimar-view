@@ -13,7 +13,7 @@ ENTRY = SimpleNamespace(entry_id="e1", title="Casa")
 
 def _device(device_id, suffix, owner="e1"):
     return SimpleNamespace(
-        id=device_id, name=device_id, config_entry_id=owner,
+        id=device_id, name=device_id, name_by_user=None, config_entry_id=owner,
         identifiers={(DOMAIN, f"e1_{suffix}" if suffix is not None else "e1")},
     )
 
@@ -28,7 +28,11 @@ def _run(monkeypatch, devices, discovered):
     monkeypatch.setattr(integ.dr, "async_entries_for_config_entry", lambda reg, eid: devices)
     monkeypatch.setattr(integ.er, "async_get", lambda hass: ent_reg)
     monkeypatch.setattr(integ.er, "async_entries_for_config_entry", lambda reg, eid: entities)
+    issues = MagicMock()
+    monkeypatch.setattr(integ.ir, "async_create_issue", issues.create)
+    monkeypatch.setattr(integ.ir, "async_delete_issue", issues.delete)
     integ._remove_missing_registry_devices(None, ENTRY, discovered)
+    _run.issues = issues
     return dev_reg, ent_reg
 
 
@@ -51,6 +55,31 @@ def test_bulk_removal_is_refused(monkeypatch):
     dev_reg, ent_reg = _run(monkeypatch, _home(20), set(range(1, 18)))
     dev_reg.async_remove_device.assert_not_called()
     ent_reg.async_remove.assert_not_called()
+
+
+def test_bulk_removal_opens_a_repairs_issue(monkeypatch):
+    _run(monkeypatch, _home(20), set(range(1, 18)))
+    _run.issues.create.assert_called_once()
+    args, kwargs = _run.issues.create.call_args
+    assert args[1:] == (DOMAIN, "stale_devices_e1")
+    assert kwargs["is_fixable"] is True
+    assert kwargs["data"] == {"entry_id": "e1"}
+    assert kwargs["translation_key"] == "stale_devices"
+    assert kwargs["translation_placeholders"] == {"count": "3", "title": "Casa"}
+    _run.issues.delete.assert_not_called()
+
+
+def test_issue_is_closed_when_nothing_is_stale(monkeypatch):
+    _run(monkeypatch, _home(20), set(range(1, 21)))
+    _run.issues.create.assert_not_called()
+    _run.issues.delete.assert_called_once_with(None, DOMAIN, "stale_devices_e1")
+
+
+def test_issue_is_closed_after_automatic_removal(monkeypatch):
+    dev_reg, _ = _run(monkeypatch, _home(20), set(range(1, 20)))
+    dev_reg.async_remove_device.assert_called_once_with("d20")
+    _run.issues.create.assert_not_called()
+    _run.issues.delete.assert_called_once_with(None, DOMAIN, "stale_devices_e1")
 
 
 def test_device_of_another_entry_is_kept(monkeypatch):

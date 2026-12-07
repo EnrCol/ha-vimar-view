@@ -65,5 +65,22 @@
         "vimar": "Misure Vimar"
       }
     }
+  },
+  "issues": {
+    "stale_devices": {
+      "title": "Vimar View: {count} dispositivi non più presenti in VIEW",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Rimuovi i dispositivi eliminati in VIEW",
+            "description": "Il cloud Vimar non riporta più questi {count} dispositivi di **{title}**:\n\n{devices}\n\nPer prudenza l'integrazione non li rimuove da sola quando sono più di 2 o più del 10% del totale, perché una risposta incompleta del cloud potrebbe sembrare una cancellazione. Se li hai davvero eliminati nell'app VIEW, conferma per rimuoverli da Home Assistant insieme alle loro entità. L'elenco viene ricontrollato al momento della conferma: un dispositivo tornato disponibile non viene toccato."
+          }
+        },
+        "abort": {
+          "not_ready": "Il cloud Vimar non è connesso o la discovery non è completa. Riprova tra poco.",
+          "entry_missing": "L'integrazione Vimar View Cloud collegata a questo avviso non esiste più."
+        }
+      }
+    }
   }
 }

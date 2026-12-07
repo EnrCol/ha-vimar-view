@@ -419,7 +419,7 @@ actions:
 <details>
 <summary><b>A device removed in the VIEW app is still in Home Assistant</b></summary>
 
-At every start (or with the **Sincronizza dispositivi** button) the integration removes the devices that the Vimar cloud no longer reports. To be safe it removes at most 2 devices at a time and never more than 10% of the total, so on small systems or when many devices were removed together nothing is removed automatically and a warning is written in the log. In that case open the device in **Settings → Devices & services** and choose **Delete**: it is allowed only for devices that Vimar no longer reports (never for the gateway or the load management).
+At every start (or with the **Sincronizza dispositivi** button) the integration removes the devices that the Vimar cloud no longer reports. To be safe it removes at most 2 devices at a time on its own, and never more than 10% of the total. On small systems, or when many devices were removed together, an issue appears instead in **Settings → Repairs** listing the devices: open it and confirm to remove them all together with their entities. The list is checked again when you confirm, so a device that is back is left untouched. Alternatively open a single device in **Settings → Devices & services** and choose **Delete**: it is allowed only for devices that Vimar no longer reports (never for the gateway or the load management).
 </details>
 
 <details>

@@ -91,6 +91,28 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse(inventory.is_conservative_cleanup(0, 38))
         self.assertFalse(inventory.is_conservative_cleanup(1, 0))
 
+    def test_stale_issue_id_is_per_entry(self):
+        self.assertEqual(inventory.stale_issue_id("entry1"), "stale_devices_entry1")
+        self.assertNotEqual(
+            inventory.stale_issue_id("entry1"), inventory.stale_issue_id("entry2")
+        )
+
+    def test_device_list_is_sorted_markdown(self):
+        self.assertEqual(
+            inventory.format_device_list(["tapparelle", "Stufetta", None, " presa ingresso "]),
+            "- ?\n- presa ingresso\n- Stufetta\n- tapparelle",
+        )
+
+    def test_device_list_is_capped(self):
+        names = [f"dev{i:02d}" for i in range(25)]
+        lines = inventory.format_device_list(names, limit=20).splitlines()
+        self.assertEqual(len(lines), 21)
+        self.assertEqual(lines[0], "- dev00")
+        self.assertEqual(lines[-1], "- … (+5)")
+
+    def test_device_list_empty(self):
+        self.assertEqual(inventory.format_device_list([]), "")
+
 
 if __name__ == "__main__":
     unittest.main()

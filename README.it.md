@@ -419,7 +419,7 @@ actions:
 <details>
 <summary><b>Un dispositivo eliminato nell'app VIEW è ancora in Home Assistant</b></summary>
 
-A ogni avvio (o con il pulsante **Sincronizza dispositivi**) l'integrazione rimuove i dispositivi che il cloud Vimar non riporta più. Per prudenza ne rimuove al massimo 2 alla volta e mai più del 10% del totale: negli impianti piccoli, o se ne hai eliminati molti insieme, non viene rimosso nulla in automatico e nel log compare un avviso. In quel caso apri il dispositivo in **Impostazioni → Dispositivi e servizi** e scegli **Elimina**: è consentito solo per i dispositivi che Vimar non riporta più (mai per il gateway o la gestione carichi).
+A ogni avvio (o con il pulsante **Sincronizza dispositivi**) l'integrazione rimuove i dispositivi che il cloud Vimar non riporta più. Per prudenza ne rimuove da sola al massimo 2 alla volta e mai più del 10% del totale. Negli impianti piccoli, o se ne hai eliminati molti insieme, compare invece un avviso in **Impostazioni → Riparazioni** con l'elenco dei dispositivi: apri l'avviso e conferma per rimuoverli tutti insieme alle loro entità. Al momento della conferma l'elenco viene ricontrollato, quindi un dispositivo tornato disponibile non viene toccato. In alternativa puoi aprire il singolo dispositivo in **Impostazioni → Dispositivi e servizi** e scegliere **Elimina**: è consentito solo per i dispositivi che Vimar non riporta più (mai per il gateway o la gestione carichi).
 </details>
 
 <details>
